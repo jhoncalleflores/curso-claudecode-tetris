@@ -11,7 +11,7 @@ const COLORS = [
   '#ba68c8', // T - purple
   '#81c784', // S - green
   '#e57373', // Z - red
-  '#7986cb', // J - indigo
+  '#e53935', // J - rojo
   '#ffb74d', // L - orange
 ];
 
@@ -159,12 +159,22 @@ function updateHUD() {
 function drawBlock(context, x, y, colorIndex, size, alpha) {
   if (!colorIndex) return;
   const color = COLORS[colorIndex];
+  const px = x * size + 1;
+  const py = y * size + 1;
+  const s = size - 2;
   context.globalAlpha = alpha ?? 1;
   context.fillStyle = color;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
+  context.fillRect(px, py, s, s);
+  // franjas blancas para la pieza J
+  if (colorIndex === 6) {
+    context.fillStyle = 'rgba(255,255,255,0.85)';
+    const stripeHeight = s / 5;
+    context.fillRect(px, py + stripeHeight, s, stripeHeight);
+    context.fillRect(px, py + stripeHeight * 3, s, stripeHeight);
+  }
   // highlight
   context.fillStyle = 'rgba(255,255,255,0.12)';
-  context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  context.fillRect(px, py, s, 4);
   context.globalAlpha = 1;
 }
 
