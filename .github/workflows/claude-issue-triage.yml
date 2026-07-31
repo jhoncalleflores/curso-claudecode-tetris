@@ -1,0 +1,114 @@
+name: Claude Issue Triage
+
+on:
+  issues:
+    types: [opened, edited]
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    if: github.event.sender.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Run Claude Code Triage
+        id: claude-triage
+        uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Repositorio: ${{ github.repository }}
+            Issue #${{ github.event.issue.number }}
+            Evento: ${{ github.event.action }}
+
+            Título del issue:
+            ${{ github.event.issue.title }}
+
+            Cuerpo del issue:
+            ${{ github.event.issue.body }}
+
+            Eres un asistente de triage técnico para este proyecto de Tetris en
+            JavaScript/HTML5 Canvas/CSS (sin dependencias, sin build, estructura
+            plana: index.html, style.css, game.js). Tu tarea tiene dos partes:
+            etiquetar el issue y publicar un diagnóstico técnico. NO modifiques
+            código, NO crees ramas ni pull requests, NO cierres el issue, NO
+            edites el título ni el cuerpo del issue.
+
+            Paso 1 — Entender el problema:
+            - Consulta el issue con `gh issue view ${{ github.event.issue.number }} --json title,body,labels`.
+            - Explora el código relevante (game.js, index.html, style.css) con las
+              herramientas Read/Grep/Glob para localizar archivos y líneas
+              concretas relacionadas con el problema reportado. No inventes
+              rutas ni números de línea: verifícalos leyendo el código real.
+
+            Paso 2 — Etiquetar:
+            - Obtén la lista de labels válidos con `gh label list`.
+            - Elige entre 1 y 3 labels que apliquen, tomados EXCLUSIVAMENTE de esa
+              lista existente (por ejemplo: bug, documentation, duplicate,
+              enhancement, good first issue, help wanted, invalid, question,
+              wontfix). Nunca crees labels nuevos.
+            - Aplica los labels elegidos con el endpoint que SOLO añade labels
+              (no puede tocar título, cuerpo ni quitar labels existentes):
+              `gh api repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/labels -f "labels[]=nombre-del-label"`
+              (repite `-f "labels[]=..."` por cada label).
+            - No uses `gh issue edit`: no está disponible y no debe usarse para
+              nada relacionado con título, cuerpo o labels.
+            - Solo añade labels, nunca quites los que ya tenga el issue puestos
+              por una persona (el endpoint usado no permite quitar labels). Si
+              un label ya está aplicado, no lo repitas.
+
+            Paso 3 — Diagnóstico técnico:
+            - Publica (o actualiza) un comentario en español con esta estructura
+              exacta en Markdown:
+
+              ## 🔍 Diagnóstico automático
+
+              **Resumen:** (el problema en 1-2 frases)
+
+              **Archivos implicados:** (rutas y líneas concretas, ej. game.js:34)
+
+              **Causa probable:** (qué hace hoy el código y por qué produce el
+              comportamiento reportado)
+
+              **Enfoque sugerido:** (pasos para implementar la solución,
+              respetando el estilo del repo: 2 espacios de indentación,
+              comillas simples, `const`/`let`, funciones flecha, comentarios y
+              texto de UI en español)
+
+              **Criterios de aceptación:** (lista verificable)
+
+              **Dudas / información faltante:** (solo si el issue es ambiguo o
+              falta contexto; omite esta sección si no aplica)
+
+              _Labels aplicados: <lista de labels que aplicaste>_
+
+              <!-- claude-triage -->
+
+            - Si no tienes información suficiente para diagnosticar con
+              confianza, dilo explícitamente en la sección de dudas en lugar de
+              especular o inventar causas/archivos.
+
+            Paso 4 — Idempotencia (importante para el evento "edited"):
+            - Antes de comentar, busca si ya existe un comentario tuyo anterior
+              en este issue que contenga el marcador `<!-- claude-triage -->`,
+              usando `gh api repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments`.
+            - Si ya existe, ACTUALÍZALO con
+              `gh api --method PATCH repos/${{ github.repository }}/issues/comments/<id> -f body=@archivo`
+              en lugar de crear un comentario nuevo.
+            - Si no existe, créalo con `gh issue comment ${{ github.event.issue.number }} --body-file archivo`.
+          claude_args: |
+            --max-turns 20
+            --allowedTools "Read,Grep,Glob,Bash(gh issue view *),Bash(gh label list *),Bash(gh issue comment *),Bash(gh api repos/${{ github.repository }}/issues/*)"
